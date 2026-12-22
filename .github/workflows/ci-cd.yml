@@ -89,23 +89,31 @@ jobs:
       - name: Configure SSH Agent
         uses: webfactory/ssh-agent@v0.9.0
         with:
-          ssh-private-key: ${{ secrets.CPANEL_SSH_PRIVATE_KEY }}
+          ssh-private-key: ${{ secrets.CPANEL_SSH_PRIVATE_KEY || secrets.SSH_PRIVATE_KEY }}
 
       - name: Add cPanel server to known_hosts
         env:
-          SSH_HOST: ${{ secrets.CPANEL_SSH_HOST }}
-          SSH_PORT: ${{ secrets.CPANEL_SSH_PORT || '22' }}
+          SSH_HOST: ${{ secrets.CPANEL_SSH_HOST || secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.CPANEL_SSH_PORT || secrets.SSH_PORT || '22' }}
         run: |
+          if [ -z "$SSH_HOST" ]; then
+            echo "ERROR: Set CPANEL_SSH_HOST (or SSH_HOST) in Repository Secrets."
+            exit 1
+          fi
           mkdir -p ~/.ssh
           ssh-keyscan -p "$SSH_PORT" -H "$SSH_HOST" >> ~/.ssh/known_hosts
 
       - name: Sync project files & built assets to cPanel
         env:
-          SSH_HOST: ${{ secrets.CPANEL_SSH_HOST }}
-          SSH_PORT: ${{ secrets.CPANEL_SSH_PORT || '22' }}
-          SSH_USER: ${{ secrets.CPANEL_SSH_USER }}
-          APP_DIR: ${{ secrets.CPANEL_APP_DIR }}
+          SSH_HOST: ${{ secrets.CPANEL_SSH_HOST || secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.CPANEL_SSH_PORT || secrets.SSH_PORT || '22' }}
+          SSH_USER: ${{ secrets.CPANEL_SSH_USER || secrets.SSH_USER }}
+          APP_DIR: ${{ secrets.CPANEL_APP_DIR || secrets.APP_DIR }}
         run: |
+          if [ -z "$SSH_USER" ] || [ -z "$APP_DIR" ]; then
+            echo "ERROR: Set CPANEL_SSH_USER (or SSH_USER) and CPANEL_APP_DIR (or APP_DIR) in Repository Secrets."
+            exit 1
+          fi
           ssh -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" "mkdir -p '$APP_DIR'"
           rsync -az --delete \
             -e "ssh -p $SSH_PORT" \
@@ -126,11 +134,11 @@ jobs:
 
       - name: Run remote migrations, caches & PM2 reload
         env:
-          SSH_HOST: ${{ secrets.CPANEL_SSH_HOST }}
-          SSH_PORT: ${{ secrets.CPANEL_SSH_PORT || '22' }}
-          SSH_USER: ${{ secrets.CPANEL_SSH_USER }}
-          APP_DIR: ${{ secrets.CPANEL_APP_DIR }}
-          PHP_BIN: ${{ secrets.CPANEL_PHP_BIN || 'php' }}
+          SSH_HOST: ${{ secrets.CPANEL_SSH_HOST || secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.CPANEL_SSH_PORT || secrets.SSH_PORT || '22' }}
+          SSH_USER: ${{ secrets.CPANEL_SSH_USER || secrets.SSH_USER }}
+          APP_DIR: ${{ secrets.CPANEL_APP_DIR || secrets.APP_DIR }}
+          PHP_BIN: ${{ secrets.CPANEL_PHP_BIN || secrets.PHP_BIN || 'php' }}
         run: |
           ssh -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
             "chmod +x '$APP_DIR/deploy/cpanel-deploy.sh' && APP_DIR='$APP_DIR' PHP_BIN='$PHP_BIN' bash '$APP_DIR/deploy/cpanel-deploy.sh'"
