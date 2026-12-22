@@ -108,10 +108,10 @@ jobs:
           SSH_HOST: ${{ secrets.CPANEL_SSH_HOST || secrets.SSH_HOST }}
           SSH_PORT: ${{ secrets.CPANEL_SSH_PORT || secrets.SSH_PORT || '22' }}
           SSH_USER: ${{ secrets.CPANEL_SSH_USER || secrets.SSH_USER }}
-          APP_DIR: ${{ secrets.CPANEL_APP_DIR || secrets.APP_DIR }}
+          APP_DIR: ${{ secrets.CPANEL_APP_DIR || secrets.APP_DIR || secrets.DEPLOY_PATH }}
         run: |
           if [ -z "$SSH_USER" ] || [ -z "$APP_DIR" ]; then
-            echo "ERROR: Set CPANEL_SSH_USER (or SSH_USER) and CPANEL_APP_DIR (or APP_DIR) in Repository Secrets."
+            echo "ERROR: Set CPANEL_SSH_USER (or SSH_USER) and CPANEL_APP_DIR (or DEPLOY_PATH) in Repository Secrets."
             exit 1
           fi
           ssh -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" "mkdir -p '$APP_DIR'"
@@ -137,7 +137,7 @@ jobs:
           SSH_HOST: ${{ secrets.CPANEL_SSH_HOST || secrets.SSH_HOST }}
           SSH_PORT: ${{ secrets.CPANEL_SSH_PORT || secrets.SSH_PORT || '22' }}
           SSH_USER: ${{ secrets.CPANEL_SSH_USER || secrets.SSH_USER }}
-          APP_DIR: ${{ secrets.CPANEL_APP_DIR || secrets.APP_DIR }}
+          APP_DIR: ${{ secrets.CPANEL_APP_DIR || secrets.APP_DIR || secrets.DEPLOY_PATH }}
           PHP_BIN: ${{ secrets.CPANEL_PHP_BIN || secrets.PHP_BIN || 'php' }}
         run: |
           ssh -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
