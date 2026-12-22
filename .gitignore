@@ -1,0 +1,21 @@
+# Environment & secrets
+.env
+backend/.env
+whatsapp-service/.env
+
+# Dependencies
+backend/vendor/
+backend/node_modules/
+whatsapp-service/node_modules/
+
+# WhatsApp session credentials (NEVER commit)
+whatsapp-service/auth_info_baileys/
+whatsapp-service/sessions/
+
+# Logs & storage
+*.log
+backend/storage/logs/*.log
+backend/public/build/
+backend/public/hot
+backend/database/*.sqlite
+whatsapp-service/auth_info_smoke_tmp/

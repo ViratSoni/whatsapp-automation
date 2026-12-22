@@ -1,0 +1,136 @@
+name: CI/CD — Test, Build & Deploy to cPanel
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: whatsapp-automation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-build:
+    name: Build Frontend, Test Backend & Verify Baileys Service
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: |
+            backend/package-lock.json
+            whatsapp-service/package-lock.json
+
+      - name: Typecheck & build React/TypeScript frontend
+        working-directory: backend
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build
+
+      - name: Setup PHP 8.2
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: pdo_sqlite, pdo_mysql, mbstring, openssl, curl, zip, fileinfo
+          coverage: none
+
+      - name: Install Laravel Composer dependencies
+        working-directory: backend
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Prepare Laravel test environment
+        working-directory: backend
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      - name: Run Laravel PHPUnit test suite
+        working-directory: backend
+        run: php artisan test
+
+      - name: Install & verify whatsapp-service
+        working-directory: whatsapp-service
+        run: |
+          npm ci
+          node -e "import('./src/whatsappManager.js').then(() => console.log('Baileys service verified'))"
+
+      - name: Upload built frontend assets
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-build
+          path: backend/public/build
+          retention-days: 3
+
+  deploy:
+    name: Deploy to cPanel Server via SSH
+    needs: test-and-build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download built frontend assets
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-build
+          path: backend/public/build
+
+      - name: Configure SSH Agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.CPANEL_SSH_PRIVATE_KEY }}
+
+      - name: Add cPanel server to known_hosts
+        env:
+          SSH_HOST: ${{ secrets.CPANEL_SSH_HOST }}
+          SSH_PORT: ${{ secrets.CPANEL_SSH_PORT || '22' }}
+        run: |
+          mkdir -p ~/.ssh
+          ssh-keyscan -p "$SSH_PORT" -H "$SSH_HOST" >> ~/.ssh/known_hosts
+
+      - name: Sync project files & built assets to cPanel
+        env:
+          SSH_HOST: ${{ secrets.CPANEL_SSH_HOST }}
+          SSH_PORT: ${{ secrets.CPANEL_SSH_PORT || '22' }}
+          SSH_USER: ${{ secrets.CPANEL_SSH_USER }}
+          APP_DIR: ${{ secrets.CPANEL_APP_DIR }}
+        run: |
+          ssh -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" "mkdir -p '$APP_DIR'"
+          rsync -az --delete \
+            -e "ssh -p $SSH_PORT" \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='.env' \
+            --exclude='backend/.env' \
+            --exclude='backend/vendor/' \
+            --exclude='backend/node_modules/' \
+            --exclude='backend/storage/' \
+            --exclude='backend/public/storage' \
+            --exclude='backend/database/*.sqlite' \
+            --exclude='whatsapp-service/.env' \
+            --exclude='whatsapp-service/node_modules/' \
+            --exclude='whatsapp-service/auth_info_baileys/' \
+            --exclude='whatsapp-service/sessions/' \
+            ./ "$SSH_USER@$SSH_HOST:$APP_DIR/"
+
+      - name: Run remote migrations, caches & PM2 reload
+        env:
+          SSH_HOST: ${{ secrets.CPANEL_SSH_HOST }}
+          SSH_PORT: ${{ secrets.CPANEL_SSH_PORT || '22' }}
+          SSH_USER: ${{ secrets.CPANEL_SSH_USER }}
+          APP_DIR: ${{ secrets.CPANEL_APP_DIR }}
+          PHP_BIN: ${{ secrets.CPANEL_PHP_BIN || 'php' }}
+        run: |
+          ssh -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
+            "chmod +x '$APP_DIR/deploy/cpanel-deploy.sh' && APP_DIR='$APP_DIR' PHP_BIN='$PHP_BIN' bash '$APP_DIR/deploy/cpanel-deploy.sh'"

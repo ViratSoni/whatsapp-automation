@@ -1,0 +1,555 @@
+{
+  "info": {
+    "_postman_id": "9f6c3e20-6e45-4c9a-9f88-1234567890ab",
+    "name": "WhatsApp Automation SaaS API (v1)",
+    "description": "Complete customer API collection for WhatsApp QR connection, sending text/templates/PDFs/media, checking message statuses, managing contacts & tags, conversations, templates, automations, campaigns, and reports.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://127.0.0.1:8000", "type": "string" },
+    { "key": "api_key", "value": "wp_live_replace_with_customer_secret_key", "type": "string" }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      { "key": "token", "value": "{{api_key}}", "type": "string" }
+    ]
+  },
+  "item": [
+    {
+      "name": "1. Account & WhatsApp Session",
+      "item": [
+        {
+          "name": "Get Account Info",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/account"
+          }
+        },
+        {
+          "name": "Connect WhatsApp (Start QR)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/whatsapp/connect"
+          }
+        },
+        {
+          "name": "Get Status & QR Code",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/whatsapp/status"
+          }
+        },
+        {
+          "name": "Disconnect / Logout WhatsApp",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"logout\": false\n}" },
+            "url": "{{base_url}}/api/v1/whatsapp/disconnect"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Messages & Delivery Statuses",
+      "item": [
+        {
+          "name": "Send Text Message",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone_number\": \"919033802545\",\n  \"name\": \"Rahul Sharma\",\n  \"content\": \"Hello! Your order #1024 has been confirmed.\"\n}"
+            },
+            "url": "{{base_url}}/api/v1/messages/send"
+          }
+        },
+        {
+          "name": "Send Saved Template Message",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone_number\": \"919033802545\",\n  \"template_id\": 1,\n  \"variables\": {\n    \"name\": \"Rahul\",\n    \"company\": \"Acme Corp\"\n  }\n}"
+            },
+            "url": "{{base_url}}/api/v1/messages/send"
+          }
+        },
+        {
+          "name": "Send PDF / Document (Multipart File Upload)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "phone_number", "value": "919033802545", "type": "text" },
+                { "key": "name", "value": "Rahul Sharma", "type": "text" },
+                { "key": "content", "value": "Please find your invoice PDF attached.", "type": "text" },
+                { "key": "attachment", "type": "file", "src": "" }
+              ]
+            },
+            "url": "{{base_url}}/api/v1/messages/send"
+          }
+        },
+        {
+          "name": "Send PDF / Document (JSON Base64)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone_number\": \"919033802545\",\n  \"content\": \"Here is your PDF receipt.\",\n  \"media_base64\": \"JVBERi0xLjQKJcOkw7zDtsOfCjIgMCBvYmoKPDwvTGVuZ3RoIDYgMCBSL0ZpbHRlci9GbGF0ZURlY29kZT4+CnN0cmVhbQp4nDPQM1Qo5ypUMABCCwUQ9QUq5gLm5Qom5grmCgoKXC4AFg4HBQo=\",\n  \"media_mime\": \"application/pdf\",\n  \"media_filename\": \"receipt-104.pdf\"\n}"
+            },
+            "url": "{{base_url}}/api/v1/messages/send"
+          }
+        },
+        {
+          "name": "List Messages & Filter by Status",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/messages?status=sent&direction=outgoing&per_page=30"
+          }
+        },
+        {
+          "name": "Get Single Message Status",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/messages/1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Conversations",
+      "item": [
+        {
+          "name": "List Conversations",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/conversations?status=all&unread_only=0&per_page=30"
+          }
+        },
+        {
+          "name": "Get Conversation Messages",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/conversations/1/messages?mark_read=1"
+          }
+        },
+        {
+          "name": "Update Conversation / Human Takeover",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"open\",\n  \"human_takeover\": true\n}" },
+            "url": "{{base_url}}/api/v1/conversations/1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Contacts & Tags",
+      "item": [
+        {
+          "name": "List Contacts",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/contacts?consent_status=all&per_page=20"
+          }
+        },
+        {
+          "name": "Create Contact",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Rahul Sharma\",\n  \"whatsapp_number\": \"919033802545\",\n  \"email\": \"rahul@example.com\",\n  \"company\": \"Acme Corp\",\n  \"notes\": \"VIP lead\",\n  \"consent_status\": \"opted_in\",\n  \"consent_source\": \"api_signup\",\n  \"tag_ids\": []\n}"
+            },
+            "url": "{{base_url}}/api/v1/contacts"
+          }
+        },
+        {
+          "name": "Get Contact Profile",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/contacts/1"
+          }
+        },
+        {
+          "name": "Update Contact",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"company\": \"Acme Technologies\",\n  \"notes\": \"Updated via API\"\n}" },
+            "url": "{{base_url}}/api/v1/contacts/1"
+          }
+        },
+        {
+          "name": "Delete Contact",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/contacts/1"
+          }
+        },
+        {
+          "name": "Import Contacts (CSV)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [{ "key": "file", "type": "file", "src": "" }]
+            },
+            "url": "{{base_url}}/api/v1/contacts/import"
+          }
+        },
+        {
+          "name": "Export Contacts (CSV)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/v1/contacts/export"
+          }
+        },
+        {
+          "name": "List Tags",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/tags"
+          }
+        },
+        {
+          "name": "Create Tag",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"VIP\",\n  \"color\": \"#16a34a\",\n  \"description\": \"High priority customers\"\n}" },
+            "url": "{{base_url}}/api/v1/tags"
+          }
+        },
+        {
+          "name": "Delete Tag",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/tags/1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Templates",
+      "item": [
+        {
+          "name": "List Templates",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/templates?category=all"
+          }
+        },
+        {
+          "name": "Create Template",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Invoice Notice\",\n  \"category\": \"utility\",\n  \"template_scope\": \"local_reusable\",\n  \"type\": \"text\",\n  \"body\": \"Hello {{name}}, thank you for choosing {{company}}. Your invoice is attached.\",\n  \"is_active\": true\n}"
+            },
+            "url": "{{base_url}}/api/v1/templates"
+          }
+        },
+        {
+          "name": "Update Template",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"body\": \"Hi {{name}}, your invoice from {{company}} is ready!\"\n}" },
+            "url": "{{base_url}}/api/v1/templates/1"
+          }
+        },
+        {
+          "name": "Preview Template",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"variables\": {\n    \"name\": \"Rahul\",\n    \"company\": \"Acme Corp\"\n  }\n}" },
+            "url": "{{base_url}}/api/v1/templates/1/preview"
+          }
+        },
+        {
+          "name": "Delete Template",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/templates/1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Automations",
+      "item": [
+        {
+          "name": "List Automations",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/automations"
+          }
+        },
+        {
+          "name": "Create Keyword Automation",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Price Auto Reply\",\n  \"description\": \"Replies when customer asks for price\",\n  \"trigger_type\": \"keyword_detected\",\n  \"trigger_config\": { \"keywords\": [\"PRICE\", \"QUOTE\"] },\n  \"conditions\": [{ \"type\": \"automation_enabled\" }],\n  \"actions\": [\n    { \"type\": \"send_text\", \"text\": \"Hi {{name}}, please share which plan you are interested in!\" },\n    { \"type\": \"add_tag\", \"tag_name\": \"pricing-lead\" }\n  ],\n  \"priority\": 100,\n  \"stop_on_match\": true,\n  \"cooldown_seconds\": 60,\n  \"is_active\": true\n}"
+            },
+            "url": "{{base_url}}/api/v1/automations"
+          }
+        },
+        {
+          "name": "Update Automation",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"cooldown_seconds\": 120\n}" },
+            "url": "{{base_url}}/api/v1/automations/1"
+          }
+        },
+        {
+          "name": "Toggle Automation",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/automations/1/toggle"
+          }
+        },
+        {
+          "name": "Delete Automation",
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/automations/1"
+          }
+        },
+        {
+          "name": "Automation Executions",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/automations/executions?per_page=25"
+          }
+        },
+        {
+          "name": "Automation Logs",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/automations/logs?level=all&per_page=30"
+          }
+        },
+        {
+          "name": "Set Busy / Away Mode",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"enabled\": true,\n  \"message\": \"Hi {{name}}, I am currently busy and will reply to your inquiry shortly!\",\n  \"cooldown_minutes\": 30\n}"
+            },
+            "url": "{{base_url}}/api/v1/automations/busy-mode"
+          }
+        },
+        {
+          "name": "Simulate / Test Automation",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone_number\": \"919033802545\",\n  \"name\": \"Test Customer\",\n  \"content\": \"What is the PRICE?\",\n  \"send_real_reply\": false\n}"
+            },
+            "url": "{{base_url}}/api/v1/automations/simulate"
+          }
+        },
+        {
+          "name": "Get Workspace Settings",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/settings"
+          }
+        },
+        {
+          "name": "Configure AI Assistant",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"ai_enabled\": true,\n  \"ai_provider\": \"openai\",\n  \"ai_model\": \"gpt-4o-mini\",\n  \"ai_tone\": \"professional and helpful\",\n  \"ai_business_info\": \"We are open Mon-Sat 9 AM to 7 PM.\",\n  \"ai_faqs\": [\n    { \"question\": \"What are your hours?\", \"answer\": \"Monday to Saturday, 9 AM to 7 PM.\" }\n  ],\n  \"ai_fallback_response\": \"Thanks for your message! Our team is currently busy and will reply shortly.\"\n}"
+            },
+            "url": "{{base_url}}/api/v1/ai/config"
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. Campaigns",
+      "item": [
+        {
+          "name": "List Campaigns",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/campaigns"
+          }
+        },
+        {
+          "name": "Create Campaign (Opted-In Contacts Only)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"December Newsletter\",\n  \"message_body\": \"Hi {{name}}, check out our latest updates!\",\n  \"filter_tags\": [],\n  \"rate_limit_per_minute\": 20,\n  \"start_immediately\": true\n}"
+            },
+            "url": "{{base_url}}/api/v1/campaigns"
+          }
+        },
+        {
+          "name": "Get Campaign Delivery Stats",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/campaigns/1"
+          }
+        },
+        {
+          "name": "Start Campaign",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/campaigns/1/start"
+          }
+        },
+        {
+          "name": "Pause Campaign",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/campaigns/1/pause"
+          }
+        },
+        {
+          "name": "Resume Campaign",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/campaigns/1/resume"
+          }
+        },
+        {
+          "name": "Cancel Campaign",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/campaigns/1/cancel"
+          }
+        }
+      ]
+    },
+    {
+      "name": "8. Reports & Webhooks",
+      "item": [
+        {
+          "name": "Get Reports & Analytics",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/reports?from=2026-12-01&to=2026-12-31"
+          }
+        },
+        {
+          "name": "List Outbound Webhook Logs",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/api/v1/webhooks"
+          }
+        }
+      ]
+    }
+  ]
+}
