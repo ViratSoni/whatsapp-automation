@@ -114,23 +114,22 @@ jobs:
             echo "ERROR: Set CPANEL_SSH_USER (or SSH_USER) and CPANEL_APP_DIR (or DEPLOY_PATH) in Repository Secrets."
             exit 1
           fi
-          ssh -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" "mkdir -p '$APP_DIR'"
-          rsync -az --delete \
-            -e "ssh -p $SSH_PORT" \
-            --exclude='.git/' \
-            --exclude='.github/' \
+          ssh -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" "mkdir -p '$APP_DIR' && rm -rf '$APP_DIR/backend/public/build'"
+          tar -czf - \
+            --exclude='.git' \
+            --exclude='.github' \
             --exclude='.env' \
             --exclude='backend/.env' \
-            --exclude='backend/vendor/' \
-            --exclude='backend/node_modules/' \
-            --exclude='backend/storage/' \
+            --exclude='backend/vendor' \
+            --exclude='backend/node_modules' \
+            --exclude='backend/storage' \
             --exclude='backend/public/storage' \
             --exclude='backend/database/*.sqlite' \
             --exclude='whatsapp-service/.env' \
-            --exclude='whatsapp-service/node_modules/' \
-            --exclude='whatsapp-service/auth_info_baileys/' \
-            --exclude='whatsapp-service/sessions/' \
-            ./ "$SSH_USER@$SSH_HOST:$APP_DIR/"
+            --exclude='whatsapp-service/node_modules' \
+            --exclude='whatsapp-service/auth_info_baileys' \
+            --exclude='whatsapp-service/sessions' \
+            . | ssh -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" "tar -xzf - -C '$APP_DIR'"
 
       - name: Run remote migrations, caches & PM2 reload
         env:
