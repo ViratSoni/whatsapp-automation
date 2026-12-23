@@ -7,6 +7,7 @@ use App\Services\AiAssistantService;
 use App\Services\MessageService;
 use App\Services\Workflow\Contracts\WorkflowNodeInterface;
 use App\Services\Workflow\NodeResult;
+use RuntimeException;
 
 class AiReplyNode implements WorkflowNodeInterface
 {
@@ -36,15 +37,19 @@ class AiReplyNode implements WorkflowNodeInterface
                 'workflow_id' => $execution->workflow_id,
                 'workflow_execution_id' => $execution->id,
             ]);
+            if ($sent->status === 'failed') {
+                throw new RuntimeException($sent->error_message ?: 'WhatsApp AI reply delivery failed.');
+            }
             $sentMessageId = $sent->id;
         }
 
         return new NodeResult(
-            output: [
+            output: array_filter([
                 'reply' => $reply,
                 'status' => $result['status'] ?? 'ok',
                 'sent_message_id' => $sentMessageId,
-            ]
+                'error' => $result['log']?->error_message,
+            ], static fn ($value) => $value !== null)
         );
     }
 }

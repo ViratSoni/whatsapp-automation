@@ -78,11 +78,12 @@ class WorkflowRunner
         $nodeType = (string) ($node['type'] ?? '');
         $rawConfig = is_array($node['data'] ?? null) ? $node['data'] : [];
         $context = is_array($execution->context_json) ? $execution->context_json : [];
-        $resolvedConfig = $this->resolver->resolve($rawConfig, $context);
+        $resolvedConfig = $rawConfig;
 
         $startedAt = microtime(true);
 
         try {
+            $resolvedConfig = $this->resolver->resolve($rawConfig, $context);
             $handler = $this->registry->make($nodeType);
             $result = $handler->execute($node, $execution, $resolvedConfig);
 

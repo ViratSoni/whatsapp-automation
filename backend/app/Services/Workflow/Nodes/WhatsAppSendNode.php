@@ -77,6 +77,10 @@ class WhatsAppSendNode implements WorkflowNodeInterface
 
         $sent = $this->messageService->sendText($conversation, $text, $metadata);
 
+        if ($sent->status === 'failed') {
+            throw new RuntimeException($sent->error_message ?: 'WhatsApp message delivery failed.');
+        }
+
         return new NodeResult(
             output: [
                 'message_id' => $sent->id,

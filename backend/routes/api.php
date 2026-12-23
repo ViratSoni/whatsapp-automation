@@ -109,6 +109,7 @@ Route::prefix('v1')->middleware('tenant.api')->group(function () {
     Route::get('/webhooks', [PublicApiController::class, 'webhooks']);
 
     // Visual Workflows (n8n-style DAG Engine)
+    Route::get('/workflows/diagnostics', [WorkflowController::class, 'diagnostics']);
     Route::get('/workflows', [WorkflowController::class, 'index']);
     Route::post('/workflows', [WorkflowController::class, 'store']);
     Route::get('/workflows/{id}', [WorkflowController::class, 'show']);
@@ -218,6 +219,7 @@ Route::middleware(['auth', 'admin.tenant', 'throttle:120,1'])->group(function ()
     Route::put('/settings', [SettingsController::class, 'update']);
 
     // Visual Workflows (n8n-style DAG Engine)
+    Route::get('/workflows/diagnostics', [WorkflowController::class, 'diagnostics']);
     Route::get('/workflows', [WorkflowController::class, 'index']);
     Route::post('/workflows', [WorkflowController::class, 'store']);
     Route::get('/workflows/{id}', [WorkflowController::class, 'show']);

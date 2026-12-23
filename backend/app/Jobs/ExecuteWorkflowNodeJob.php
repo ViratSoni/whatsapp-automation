@@ -43,4 +43,19 @@ class ExecuteWorkflowNodeJob implements ShouldQueue
             );
         });
     }
+
+    public function failed(\Throwable $exception): void
+    {
+        $execution = WorkflowExecution::withoutGlobalScopes()->find($this->executionId);
+        if (! $execution || in_array($execution->status, ['completed', 'failed', 'cancelled'], true)) {
+            return;
+        }
+
+        $execution->update([
+            'status' => 'failed',
+            'error_message' => $exception->getMessage(),
+            'completed_at' => now(),
+            'expires_at' => null,
+        ]);
+    }
 }

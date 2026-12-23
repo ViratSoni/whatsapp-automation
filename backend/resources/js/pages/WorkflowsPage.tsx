@@ -2,11 +2,14 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { addEdge, useEdgesState, useNodesState, type Connection, type Edge, type Node } from '@xyflow/react';
 import {
     Activity,
+    AlertTriangle,
     ArrowLeft,
+    CheckCircle2,
     KeyRound,
     Play,
     Plus,
     Power,
+    RefreshCw,
     Save,
     Trash2,
 } from 'lucide-react';
@@ -33,6 +36,7 @@ interface ExecutionLogRecord {
     node_id: string;
     node_type: string;
     status: string;
+    input_json: Record<string, unknown> | null;
     output_json: Record<string, unknown> | null;
     error_message: string | null;
     duration_ms: number;
@@ -41,11 +45,47 @@ interface ExecutionLogRecord {
 interface ExecutionRecord {
     id: number;
     status: string;
+    current_node_id?: string | null;
     steps_executed: number;
     error_message: string | null;
     created_at: string;
     contact?: { name: string | null; whatsapp_number: string } | null;
     logs?: ExecutionLogRecord[];
+}
+
+interface WorkflowDiagnostics {
+    tenant_id: number | null;
+    tenant_name: string | null;
+    workflows_enabled: boolean;
+    automation_enabled: boolean;
+    whatsapp: {
+        status: string;
+        service_reachable: boolean;
+        phone_number: string | null;
+        last_error: string | null;
+    };
+    queue: {
+        connection: string;
+        pending_jobs: number;
+        oldest_pending_seconds: number | null;
+    };
+    stuck_running_count: number;
+    recent_failed_executions: Array<{
+        id: number;
+        workflow_id: number;
+        status: string;
+        current_node_id: string | null;
+        error_message: string | null;
+        created_at: string;
+        workflow?: { id: number; name: string } | null;
+    }>;
+    recent_failed_jobs: Array<{
+        id: number;
+        uuid: string;
+        queue: string;
+        error: string;
+        failed_at: string;
+    }>;
 }
 
 const PALETTE: Array<{ type: string; label: string; group: string; defaultData: Record<string, unknown> }> = [
@@ -190,23 +230,40 @@ export function WorkflowsPage({
     const [saving, setSaving] = useState(false);
     const [notice, setNotice] = useState<string | null>(null);
 
-    // Executions & Credentials drawers
+    // Executions, Diagnostics & Credentials drawers
     const [executions, setExecutions] = useState<ExecutionRecord[]>([]);
+    const [selectedExecution, setSelectedExecution] = useState<ExecutionRecord | null>(null);
     const [showExecutions, setShowExecutions] = useState(false);
+    const [diagnostics, setDiagnostics] = useState<WorkflowDiagnostics | null>(null);
+    const [diagLoading, setDiagLoading] = useState(false);
     const [showCreds, setShowCreds] = useState(false);
     const [credName, setCredName] = useState('');
     const [credType, setCredType] = useState<'bearer' | 'api_key'>('bearer');
     const [credSecret, setCredSecret] = useState('');
 
+    async function loadDiagnostics() {
+        setDiagLoading(true);
+        try {
+            const res = await api.get('/workflows/diagnostics');
+            setDiagnostics(res.data.data || null);
+        } catch {
+            // Diagnostics are advisory; avoid blocking page load.
+        } finally {
+            setDiagLoading(false);
+        }
+    }
+
     async function loadAll() {
         setLoading(true);
         try {
-            const [wfRes, credRes] = await Promise.all([
+            const [wfRes, credRes, diagRes] = await Promise.all([
                 api.get('/workflows'),
                 api.get('/workflow-credentials'),
+                api.get('/workflows/diagnostics').catch(() => ({ data: { data: null } })),
             ]);
             setWorkflows(wfRes.data.data || []);
             setCredentials(credRes.data.data || []);
+            setDiagnostics(diagRes.data.data || null);
         } finally {
             setLoading(false);
         }
@@ -224,6 +281,7 @@ export function WorkflowsPage({
                 workflows_enabled: !activeTenant.workflows_enabled,
             });
             onTenantUpdated?.();
+            await loadDiagnostics();
         } finally {
             setTogglingTenant(false);
         }
@@ -261,6 +319,7 @@ export function WorkflowsPage({
         setNodes(wf.graph_json?.nodes || []);
         setEdges(wf.graph_json?.edges || []);
         setSelectedNodeId(null);
+        setSelectedExecution(null);
         setShowExecutions(false);
         setNotice(null);
     }
@@ -307,6 +366,9 @@ export function WorkflowsPage({
             setEditing(res.data.data);
             setNotice('Workflow saved.');
             loadAll();
+        } catch (err: unknown) {
+            const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Failed to save workflow.';
+            setNotice(`Error: ${msg}`);
         } finally {
             setSaving(false);
         }
@@ -323,11 +385,39 @@ export function WorkflowsPage({
 
     async function handleTestRun() {
         if (!editing) return;
-        setNotice('Running test execution...');
-        await api.post(`/workflows/${editing.id}/test`, { text: 'hello test' });
-        await loadExecutions(editing.id);
-        setShowExecutions(true);
-        setNotice('Test execution finished. Select a run to inspect node statuses.');
+        setNotice('Triggering test execution...');
+        try {
+            const testRes = await api.post(`/workflows/${editing.id}/test`, { text: 'hello test' });
+            const created: ExecutionRecord | undefined = testRes.data.data;
+            setSelectedNodeId(null);
+            setShowExecutions(true);
+
+            let latestExec = created || null;
+            if (created?.id) {
+                for (let attempt = 0; attempt < 4; attempt += 1) {
+                    latestExec = await inspectExecution(created.id);
+                    if (latestExec && latestExec.status !== 'running') {
+                        break;
+                    }
+                    await new Promise((resolve) => setTimeout(resolve, 750));
+                }
+            }
+
+            await Promise.all([loadExecutions(editing.id), loadDiagnostics()]);
+
+            if (!latestExec) {
+                setNotice('Test triggered.');
+            } else if (latestExec.status === 'failed') {
+                setNotice(`Run #${latestExec.id} failed: ${latestExec.error_message || 'See execution logs.'}`);
+            } else if (latestExec.status === 'running') {
+                setNotice(`Run #${latestExec.id} queued (status: running). Verify cPanel queue:work cron if it stays queued.`);
+            } else {
+                setNotice(`Run #${latestExec.id} ${latestExec.status} (${latestExec.steps_executed} step(s)).`);
+            }
+        } catch (err: unknown) {
+            const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Test execution failed.';
+            setNotice(`Error: ${msg}`);
+        }
     }
 
     async function loadExecutions(workflowId: number) {
@@ -335,9 +425,10 @@ export function WorkflowsPage({
         setExecutions(res.data.data || []);
     }
 
-    async function inspectExecution(execId: number) {
+    async function inspectExecution(execId: number): Promise<ExecutionRecord> {
         const res = await api.get(`/workflow-executions/${execId}/logs`);
         const exec: ExecutionRecord = res.data.data;
+        setSelectedExecution(exec);
         const statusMap = new Map<string, string>();
         for (const log of exec.logs || []) {
             statusMap.set(log.node_id, log.status);
@@ -351,6 +442,7 @@ export function WorkflowsPage({
                 },
             }))
         );
+        return exec;
     }
 
     async function handleAddCredential(e: React.FormEvent) {
@@ -391,12 +483,30 @@ export function WorkflowsPage({
                         )}
                     </div>
                     <div className="flex items-center gap-2">
-                        {notice && <span className="text-xs text-emerald-700">{notice}</span>}
+                        {notice && (
+                            <span
+                                className={`max-w-xs truncate text-xs font-medium ${
+                                    notice.startsWith('Error:') || notice.includes('failed:')
+                                        ? 'text-rose-600'
+                                        : notice.includes('queued')
+                                        ? 'text-amber-700'
+                                        : 'text-emerald-700'
+                                }`}
+                                title={notice}
+                            >
+                                {notice}
+                            </span>
+                        )}
                         <button
                             type="button"
                             onClick={() => {
-                                setShowExecutions((v) => !v);
-                                if (!showExecutions) loadExecutions(editing.id);
+                                const next = !showExecutions;
+                                setShowExecutions(next);
+                                if (next) {
+                                    setSelectedNodeId(null);
+                                    loadExecutions(editing.id);
+                                    loadDiagnostics();
+                                }
                             }}
                             className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
                         >
@@ -472,38 +582,143 @@ export function WorkflowsPage({
                             onClose={() => setSelectedNodeId(null)}
                         />
                     ) : showExecutions ? (
-                        <div className="w-80 shrink-0 border-l border-slate-200 bg-white p-4 overflow-y-auto space-y-3">
-                            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Recent Executions</p>
-                            {executions.length === 0 && <p className="text-xs text-slate-400">No executions yet.</p>}
-                            {executions.map((ex) => (
+                        <div className="w-96 shrink-0 border-l border-slate-200 bg-white p-4 overflow-y-auto space-y-3">
+                            <div className="flex items-center justify-between">
+                                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Recent Executions</p>
                                 <button
-                                    key={ex.id}
                                     type="button"
-                                    onClick={() => inspectExecution(ex.id)}
-                                    className="w-full text-left rounded-lg border border-slate-200 p-2.5 hover:border-emerald-400 cursor-pointer"
+                                    onClick={() => {
+                                        loadExecutions(editing.id);
+                                        if (selectedExecution) inspectExecution(selectedExecution.id);
+                                        loadDiagnostics();
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
                                 >
-                                    <div className="flex items-center justify-between text-xs">
-                                        <span className="font-semibold text-slate-800">Run #{ex.id}</span>
-                                        <span
-                                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                                                ex.status === 'completed'
-                                                    ? 'bg-emerald-100 text-emerald-700'
-                                                    : ex.status === 'failed'
-                                                    ? 'bg-rose-100 text-rose-700'
-                                                    : 'bg-amber-100 text-amber-700'
+                                    <RefreshCw className="h-3 w-3" />
+                                    Refresh
+                                </button>
+                            </div>
+
+                            {diagnostics && !diagnostics.workflows_enabled && (
+                                <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-800">
+                                    Visual Workflows are disabled for this customer. Enable the toggle on the Workflows page for real incoming WhatsApp messages to trigger this flow.
+                                </div>
+                            )}
+
+                            {diagnostics && diagnostics.queue.connection === 'database' && diagnostics.queue.pending_jobs > 0 && (
+                                <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-800">
+                                    <strong>{diagnostics.queue.pending_jobs} job(s) pending</strong> in database queue
+                                    {diagnostics.queue.oldest_pending_seconds !== null ? ` (oldest ${diagnostics.queue.oldest_pending_seconds}s)` : ''}. On cPanel, confirm your <code>queue:work --stop-when-empty</code> cron is running.
+                                </div>
+                            )}
+
+                            {executions.length === 0 && <p className="text-xs text-slate-400">No executions yet.</p>}
+                            <div className="space-y-2">
+                                {executions.map((ex) => (
+                                    <button
+                                        key={ex.id}
+                                        type="button"
+                                        onClick={() => inspectExecution(ex.id)}
+                                        className={`w-full text-left rounded-lg border p-2.5 cursor-pointer transition-colors ${
+                                            selectedExecution?.id === ex.id
+                                                ? 'border-emerald-500 bg-emerald-50/40'
+                                                : 'border-slate-200 hover:border-emerald-400'
+                                        }`}
+                                    >
+                                        <div className="flex items-center justify-between text-xs">
+                                            <span className="font-semibold text-slate-800">Run #{ex.id}</span>
+                                            <span
+                                                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                                    ex.status === 'completed'
+                                                        ? 'bg-emerald-100 text-emerald-700'
+                                                        : ex.status === 'failed'
+                                                        ? 'bg-rose-100 text-rose-700'
+                                                        : 'bg-amber-100 text-amber-700'
+                                                }`}
+                                            >
+                                                {ex.status}
+                                            </span>
+                                        </div>
+                                        <p className="mt-1 text-[11px] text-slate-500">
+                                            Steps: {ex.steps_executed} • {new Date(ex.created_at).toLocaleString()}
+                                        </p>
+                                        {ex.error_message && (
+                                            <p className="mt-1 text-[11px] text-rose-600 line-clamp-2 break-words">{ex.error_message}</p>
+                                        )}
+                                    </button>
+                                ))}
+                            </div>
+
+                            {selectedExecution && (
+                                <div className="mt-3 pt-3 border-t border-slate-200 space-y-2.5">
+                                    <div className="flex items-center justify-between">
+                                        <p className="text-xs font-semibold text-slate-800">
+                                            Run #{selectedExecution.id} Step Logs
+                                        </p>
+                                        <span className="text-[11px] text-slate-500">{selectedExecution.status}</span>
+                                    </div>
+
+                                    {selectedExecution.error_message && (
+                                        <div className="rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-[11px] text-rose-800 break-words">
+                                            <p className="font-semibold">Execution Error:</p>
+                                            <p className="mt-0.5 whitespace-pre-wrap">{selectedExecution.error_message}</p>
+                                        </div>
+                                    )}
+
+                                    {selectedExecution.status === 'running' && (selectedExecution.logs?.length || 0) === 0 && (
+                                        <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-800">
+                                            No node steps recorded yet. This job is waiting in the Laravel queue (`{diagnostics?.queue.connection || 'database'}`). Click Refresh in a moment or verify your cPanel queue worker cron.
+                                        </div>
+                                    )}
+
+                                    {(selectedExecution.logs || []).map((log) => (
+                                        <div
+                                            key={log.id}
+                                            className={`rounded-lg border p-2 text-[11px] space-y-1 ${
+                                                log.status === 'failed'
+                                                    ? 'border-rose-200 bg-rose-50/60'
+                                                    : 'border-slate-200 bg-slate-50/60'
                                             }`}
                                         >
-                                            {ex.status}
-                                        </span>
-                                    </div>
-                                    <p className="mt-1 text-[11px] text-slate-500">
-                                        Steps: {ex.steps_executed} • {new Date(ex.created_at).toLocaleString()}
-                                    </p>
-                                    {ex.error_message && (
-                                        <p className="mt-1 text-[11px] text-rose-600 truncate">{ex.error_message}</p>
-                                    )}
-                                </button>
-                            ))}
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="font-mono font-semibold text-slate-800 truncate">
+                                                    {log.node_id} ({log.node_type})
+                                                </span>
+                                                <span
+                                                    className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                                                        log.status === 'failed'
+                                                            ? 'bg-rose-100 text-rose-700'
+                                                            : 'bg-emerald-100 text-emerald-700'
+                                                    }`}
+                                                >
+                                                    {log.status} • {log.duration_ms}ms
+                                                </span>
+                                            </div>
+                                            {log.error_message && (
+                                                <p className="text-rose-700 whitespace-pre-wrap break-words font-medium">
+                                                    {log.error_message}
+                                                </p>
+                                            )}
+                                            {log.input_json && (
+                                                <details className="text-slate-600">
+                                                    <summary className="cursor-pointer font-medium hover:text-slate-900">Input</summary>
+                                                    <pre className="mt-1 max-h-32 overflow-auto rounded bg-white p-1.5 text-[10px] border border-slate-200">
+                                                        {JSON.stringify(log.input_json, null, 2)}
+                                                    </pre>
+                                                </details>
+                                            )}
+                                            {log.output_json && (
+                                                <details className="text-slate-600">
+                                                    <summary className="cursor-pointer font-medium hover:text-slate-900">Output</summary>
+                                                    <pre className="mt-1 max-h-32 overflow-auto rounded bg-white p-1.5 text-[10px] border border-slate-200">
+                                                        {JSON.stringify(log.output_json, null, 2)}
+                                                    </pre>
+                                                </details>
+                                            )}
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
                         </div>
                     ) : null}
                 </div>
@@ -542,6 +757,116 @@ export function WorkflowsPage({
                             ? 'Workflows Enabled (Click to Disable)'
                             : 'Enable Workflows for This Customer'}
                     </button>
+                </div>
+            )}
+
+            {/* Live Workflow Health & Error Visibility Panel */}
+            {diagnostics && (
+                <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                            <Activity className="h-4 w-4 text-slate-600" />
+                            <p className="text-xs font-semibold uppercase tracking-wider text-slate-600">
+                                Execution Health & Queue Diagnostics
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            disabled={diagLoading}
+                            onClick={loadDiagnostics}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
+                        >
+                            <RefreshCw className={`h-3 w-3 ${diagLoading ? 'animate-spin' : ''}`} />
+                            Refresh
+                        </button>
+                    </div>
+
+                    <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                        <div className="rounded-lg border border-slate-200 px-3 py-2">
+                            <p className="text-[11px] text-slate-500">Customer Workflows</p>
+                            <p className={`mt-0.5 flex items-center gap-1.5 text-xs font-semibold ${diagnostics.workflows_enabled ? 'text-emerald-700' : 'text-amber-700'}`}>
+                                {diagnostics.workflows_enabled ? <CheckCircle2 className="h-3.5 w-3.5" /> : <AlertTriangle className="h-3.5 w-3.5" />}
+                                {diagnostics.workflows_enabled ? 'Enabled' : 'Disabled (using legacy rules)'}
+                            </p>
+                        </div>
+
+                        <div className="rounded-lg border border-slate-200 px-3 py-2">
+                            <p className="text-[11px] text-slate-500">Global Automation Setting</p>
+                            <p className={`mt-0.5 flex items-center gap-1.5 text-xs font-semibold ${diagnostics.automation_enabled ? 'text-emerald-700' : 'text-rose-700'}`}>
+                                {diagnostics.automation_enabled ? <CheckCircle2 className="h-3.5 w-3.5" /> : <AlertTriangle className="h-3.5 w-3.5" />}
+                                {diagnostics.automation_enabled ? 'Active' : 'Paused in Settings'}
+                            </p>
+                        </div>
+
+                        <div className="rounded-lg border border-slate-200 px-3 py-2">
+                            <p className="text-[11px] text-slate-500">WhatsApp Service & Session</p>
+                            <p
+                                className={`mt-0.5 flex items-center gap-1.5 text-xs font-semibold ${
+                                    diagnostics.whatsapp.service_reachable && diagnostics.whatsapp.status === 'connected'
+                                        ? 'text-emerald-700'
+                                        : 'text-rose-700'
+                                }`}
+                            >
+                                {diagnostics.whatsapp.service_reachable && diagnostics.whatsapp.status === 'connected' ? (
+                                    <CheckCircle2 className="h-3.5 w-3.5" />
+                                ) : (
+                                    <AlertTriangle className="h-3.5 w-3.5" />
+                                )}
+                                {!diagnostics.whatsapp.service_reachable
+                                    ? 'Node service unreachable'
+                                    : diagnostics.whatsapp.status}
+                            </p>
+                            {diagnostics.whatsapp.last_error && (
+                                <p className="mt-0.5 text-[10px] text-rose-600 break-words">{diagnostics.whatsapp.last_error}</p>
+                            )}
+                        </div>
+
+                        <div className="rounded-lg border border-slate-200 px-3 py-2">
+                            <p className="text-[11px] text-slate-500">Queue Worker ({diagnostics.queue.connection})</p>
+                            <p
+                                className={`mt-0.5 flex items-center gap-1.5 text-xs font-semibold ${
+                                    diagnostics.queue.pending_jobs === 0 && diagnostics.stuck_running_count === 0
+                                        ? 'text-emerald-700'
+                                        : 'text-amber-700'
+                                }`}
+                            >
+                                {diagnostics.queue.pending_jobs === 0 && diagnostics.stuck_running_count === 0 ? (
+                                    <CheckCircle2 className="h-3.5 w-3.5" />
+                                ) : (
+                                    <AlertTriangle className="h-3.5 w-3.5" />
+                                )}
+                                {diagnostics.queue.pending_jobs} pending job(s)
+                            </p>
+                            {(diagnostics.queue.pending_jobs > 0 || diagnostics.stuck_running_count > 0) && (
+                                <p className="mt-0.5 text-[10px] text-amber-700">
+                                    {diagnostics.stuck_running_count > 0
+                                        ? `${diagnostics.stuck_running_count} run(s) stuck in running >30s. `
+                                        : ''}
+                                    Check cPanel <code>queue:work --stop-when-empty</code> cron.
+                                </p>
+                            )}
+                        </div>
+                    </div>
+
+                    {(diagnostics.recent_failed_executions.length > 0 || diagnostics.recent_failed_jobs.length > 0) && (
+                        <div className="rounded-lg border border-rose-200 bg-rose-50/70 p-3 space-y-2">
+                            <p className="text-xs font-semibold text-rose-800">Recent Workflow Errors</p>
+                            {diagnostics.recent_failed_executions.map((ex) => (
+                                <div key={`fe-${ex.id}`} className="text-[11px] text-rose-700 break-words">
+                                    <span className="font-semibold">
+                                        {ex.workflow?.name || `Workflow #${ex.workflow_id}`} (Run #{ex.id}
+                                        {ex.current_node_id ? ` at node ${ex.current_node_id}` : ''}):
+                                    </span>{' '}
+                                    {ex.error_message || 'Unknown workflow error'}
+                                </div>
+                            ))}
+                            {diagnostics.recent_failed_jobs.map((job) => (
+                                <div key={`fj-${job.id}`} className="text-[11px] text-rose-700 break-words">
+                                    <span className="font-semibold">Queue Job Failed ({job.failed_at}):</span> {job.error}
+                                </div>
+                            ))}
+                        </div>
+                    )}
                 </div>
             )}
 

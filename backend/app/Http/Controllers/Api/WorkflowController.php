@@ -3,18 +3,26 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\ApplicationSetting;
 use App\Models\Workflow;
 use App\Models\WorkflowExecution;
+use App\Services\TenantContext;
+use App\Services\WhatsAppGatewayService;
 use App\Services\Workflow\NodeRegistry;
 use App\Services\Workflow\WorkflowDispatcher;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 class WorkflowController extends Controller
 {
     public function __construct(
         protected NodeRegistry $registry,
-        protected WorkflowDispatcher $dispatcher
+        protected WorkflowDispatcher $dispatcher,
+        protected TenantContext $tenantContext,
+        protected WhatsAppGatewayService $gateway
     ) {}
 
     public function index(): JsonResponse
@@ -177,6 +185,79 @@ class WorkflowController extends Controller
         return response()->json([
             'success' => true,
             'data' => $execution,
+        ]);
+    }
+
+    public function diagnostics(): JsonResponse
+    {
+        $tenant = $this->tenantContext->get();
+        $queueConnection = (string) config('queue.default', 'sync');
+
+        $pendingJobs = 0;
+        $oldestPendingSeconds = null;
+        if ($queueConnection === 'database' && Schema::hasTable('jobs')) {
+            $pendingJobs = DB::table('jobs')->count();
+            $oldestCreatedAt = DB::table('jobs')->min('created_at');
+            if ($oldestCreatedAt) {
+                $oldestPendingSeconds = max(0, time() - (int) $oldestCreatedAt);
+            }
+        }
+
+        $recentFailedJobs = [];
+        if (Schema::hasTable('failed_jobs')) {
+            $rows = DB::table('failed_jobs')
+                ->where('payload', 'like', '%ExecuteWorkflowNodeJob%')
+                ->orderByDesc('id')
+                ->limit(5)
+                ->get(['id', 'uuid', 'queue', 'exception', 'failed_at']);
+
+            $recentFailedJobs = $rows->map(function ($row) {
+                $firstLine = trim(strtok((string) $row->exception, "\n") ?: '');
+
+                return [
+                    'id' => $row->id,
+                    'uuid' => $row->uuid,
+                    'queue' => $row->queue,
+                    'error' => Str::limit($firstLine !== '' ? $firstLine : (string) $row->exception, 300),
+                    'failed_at' => (string) $row->failed_at,
+                ];
+            })->all();
+        }
+
+        $whatsappStatus = $this->gateway->status();
+
+        $recentFailedExecutions = WorkflowExecution::with('workflow:id,name')
+            ->where('status', 'failed')
+            ->orderByDesc('id')
+            ->limit(5)
+            ->get(['id', 'workflow_id', 'status', 'current_node_id', 'error_message', 'created_at']);
+
+        $stuckRunningCount = WorkflowExecution::where('status', 'running')
+            ->where('created_at', '<', now()->subSeconds(30))
+            ->count();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'tenant_id' => $tenant?->id,
+                'tenant_name' => $tenant?->name,
+                'workflows_enabled' => (bool) ($tenant?->workflows_enabled ?? false),
+                'automation_enabled' => (bool) ApplicationSetting::getValue('automation_enabled', true),
+                'whatsapp' => [
+                    'status' => $whatsappStatus['status'] ?? 'disconnected',
+                    'service_reachable' => (bool) ($whatsappStatus['service_reachable'] ?? true),
+                    'phone_number' => $whatsappStatus['phone_number'] ?? null,
+                    'last_error' => $whatsappStatus['last_error'] ?? null,
+                ],
+                'queue' => [
+                    'connection' => $queueConnection,
+                    'pending_jobs' => $pendingJobs,
+                    'oldest_pending_seconds' => $oldestPendingSeconds,
+                ],
+                'stuck_running_count' => $stuckRunningCount,
+                'recent_failed_executions' => $recentFailedExecutions,
+                'recent_failed_jobs' => $recentFailedJobs,
+            ],
         ]);
     }
 
