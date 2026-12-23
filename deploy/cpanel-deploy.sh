@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Ensure CloudLinux / cPanel Node.js 20 and PHP binaries are on PATH
+export PATH="/opt/alt/alt-nodejs20/root/usr/bin:/opt/cpanel/ea-nodejs20/bin:/opt/cpanel/ea-php82/root/usr/bin:/usr/local/bin:$PATH"
+
 APP_DIR="${APP_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 PHP_BIN="${PHP_BIN:-php}"
 COMPOSER_BIN="${COMPOSER_BIN:-composer}"
@@ -55,7 +58,11 @@ $PHP_BIN artisan up
 
 echo "==> Updating whatsapp-service dependencies..."
 cd "$SERVICE_DIR"
-npm ci --omit=dev
+if command -v npm >/dev/null 2>&1; then
+    npm ci --omit=dev
+else
+    echo "WARNING: npm not found on PATH; skipping npm ci."
+fi
 
 if command -v pm2 >/dev/null 2>&1; then
     echo "==> Reloading whatsapp-service via PM2..."
@@ -65,8 +72,15 @@ if command -v pm2 >/dev/null 2>&1; then
         pm2 start src/index.js --name whatsapp-service
     fi
     pm2 save
+elif [ -f ".env" ] && command -v node >/dev/null 2>&1; then
+    echo "==> Restarting standalone whatsapp-service process..."
+    pkill -f "$SERVICE_DIR/src/index.js" >/dev/null 2>&1 || true
+    sleep 1
+    nohup "$(command -v node)" "$SERVICE_DIR/src/index.js" >> "$SERVICE_DIR/service.log" 2>&1 < /dev/null &
+    sleep 2
+    curl -s http://127.0.0.1:3001/health || true
 else
-    echo "WARNING: pm2 not found on PATH. Restart whatsapp-service manually or via cPanel Node.js App."
+    echo "WARNING: node or .env missing; start whatsapp-service manually."
 fi
 
 echo "==> Deployment complete!"
