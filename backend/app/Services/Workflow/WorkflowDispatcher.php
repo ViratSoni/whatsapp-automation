@@ -52,7 +52,7 @@ class WorkflowDispatcher
                 'expires_at' => null,
             ]);
 
-            ExecuteWorkflowNodeJob::dispatch(
+            ExecuteWorkflowNodeJob::dispatchSync(
                 $waiting->tenant_id,
                 $waiting->id,
                 $waiting->current_node_id,
@@ -142,7 +142,7 @@ class WorkflowDispatcher
         ]);
 
         if ($startNodeId !== '') {
-            ExecuteWorkflowNodeJob::dispatch(
+            ExecuteWorkflowNodeJob::dispatchSync(
                 $execution->tenant_id,
                 $execution->id,
                 $startNodeId

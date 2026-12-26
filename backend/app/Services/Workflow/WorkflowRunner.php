@@ -194,7 +194,7 @@ class WorkflowRunner
                 continue;
             }
 
-            ExecuteWorkflowNodeJob::dispatch(
+            ExecuteWorkflowNodeJob::dispatchSync(
                 $execution->tenant_id,
                 $execution->id,
                 $targetId
